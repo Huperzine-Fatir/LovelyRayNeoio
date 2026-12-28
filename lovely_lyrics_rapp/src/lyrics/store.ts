@@ -931,7 +931,9 @@ class LyricsStore {
         `${this.bridgeAppName} · ${snap.playing ? '播放中' : '已暂停'} · ${title}${artist ? ` - ${artist}` : ''}`,
       )
 
-      const trackKey = `${snap.packageName}|${title}|${artist}`
+      // Different recordings can share both title and artist. A late session ID
+      // should also replace a previous search result, but hint expiry must not.
+      const trackKey = `${snap.packageName}|${title}|${artist}|${snap.neteaseMediaId}`
       if (trackKey !== this.lastBridgeTrackKey) {
         this.lastBridgeTrackKey = trackKey
         void this.syncBridgeTrackLyrics(snap, trackKey)
@@ -1036,7 +1038,8 @@ class LyricsStore {
         artist,
         album: snap.album,
         durationMs: snap.durationMs > 0 ? snap.durationMs : undefined,
-        neteaseId: snap.hintSongId || undefined,
+        // The cached voice hint is matched by title and may refer to an older recording.
+        neteaseId: snap.neteaseMediaId || snap.hintSongId || undefined,
         qqMid: snap.hintSongMid || undefined,
       })
       if (seq !== this.bridgeFetchSeq || this.lastBridgeTrackKey !== trackKey) {

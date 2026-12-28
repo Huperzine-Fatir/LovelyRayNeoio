@@ -332,6 +332,7 @@ public final class SystemMediaBridge {
         public String title = "";
         public String artist = "";
         public String album = "";
+        public String mediaId = "";
         public int playbackState = PlaybackState.STATE_NONE;
         public long positionMs = 0L;
         public long lastPositionUpdateElapsedMs = 0L;
@@ -1822,6 +1823,9 @@ public final class SystemMediaBridge {
                     mm.getString(MediaMetadata.METADATA_KEY_ALBUM),
                     mm.getString(MediaMetadata.METADATA_KEY_DISPLAY_DESCRIPTION),
                     desc != null && desc.getDescription() != null ? desc.getDescription().toString() : "");
+            ti.mediaId = firstNonEmpty(
+                    mm.getString(MediaMetadata.METADATA_KEY_MEDIA_ID),
+                    desc != null ? desc.getMediaId() : null);
             ti.durationMs = mm.getLong(MediaMetadata.METADATA_KEY_DURATION);
         }
         return ti;

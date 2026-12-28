@@ -73,7 +73,7 @@ flowchart LR
 2. **白名单过滤**：从 `CustomAiConfig.getAllowedLyricsPackageSet()` 读取用户勾选的音乐 App 列表（默认涵盖网易云、QQ音乐、汽水、酷狗、酷我、Apple Music、Spotify、YouTube Music、洛雪、椒盐、MusicFree 等 20 款纯音乐软件），屏蔽抖音、B站、小红书等非音乐媒体源。
 3. **毫秒进度插值**：播放器并非每毫秒更新 `PlaybackState`，因此 `TrackInfo.getInterpolatedPositionMs()` 按下式实时推算精确位置：
    $$\text{positionMs} = \min\Big(\text{durationMs},\ \text{basePosMs} + (\text{elapsedRealtime}() - \text{lastUpdateElapsedMs}) \times \text{playbackSpeed}\Big)$$
-4. **精准 ID 透传**：若曲目由插件语音点歌触发，额外缓存 `SongHint`（平台 + `songId`/`songMid`），15 分钟内歌名匹配时直接免搜索拉取精确歌词。
+4. **按 ID 匹配歌词**：从网易云音乐直接播放时，RApp 优先使用当前 `MediaSession` 的 `mediaId`。即使歌名、歌手相同，ID 改变也会重新取词。没有可用 ID 时沿用语音点歌的 `SongHint`（15 分钟内按歌名匹配）；按 ID 拿不到可用时间轴时仍会尝试双库搜索。
 
 ### 2. 本机回环接口规范（`127.0.0.1:28765`）
 
@@ -110,6 +110,7 @@ flowchart LR
   "title": "愛とか恋とか (爱恋或者喜欢)",
   "artist": "Novelbright",
   "album": "愛とか恋とか",
+  "mediaId": "",
   "positionMs": 42150,
   "durationMs": 232476,
   "playbackSpeed": 1.0,
@@ -118,6 +119,8 @@ flowchart LR
   "hintSongMid": ""
 }
 ```
+
+`mediaId` 是可选字符串。仅 `com.netease.cloudmusic` 的 4–15 位正整数 ID（无前导零）会透传；其他播放器、非数字 ID 或无活动曲目时返回空串。旧插件缺少此字段时按空串处理。
 
 #### `POST /control`
 反向控制手机真实音乐播放器（支持 JSON Body `{"action": "..."}` 或 Query 参数 `?action=...`）：
