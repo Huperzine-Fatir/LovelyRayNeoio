@@ -74,6 +74,7 @@ flowchart LR
 3. **毫秒进度插值**：播放器并非每毫秒更新 `PlaybackState`，因此 `TrackInfo.getInterpolatedPositionMs()` 按下式实时推算精确位置：
    $$\text{positionMs} = \min\Big(\text{durationMs},\ \text{basePosMs} + (\text{elapsedRealtime}() - \text{lastUpdateElapsedMs}) \times \text{playbackSpeed}\Big)$$
 4. **按 ID 匹配歌词**：从网易云音乐直接播放时，RApp 优先使用当前 `MediaSession` 的 `mediaId`。即使歌名、歌手相同，ID 改变也会重新取词。没有可用 ID 时沿用语音点歌的 `SongHint`（15 分钟内按歌名匹配）；按 ID 拿不到可用时间轴时仍会尝试双库搜索。
+5. **歌词时间轴**：原词、译文、罗马音各自应用 LRC `[offset:毫秒]` 后再按时间合并。正数提前、负数延后，例如 `[offset:+250]` 使 `00:02.000` 提前到 `00:01.750`。不改变播放器进度或手动微调值。
 
 ### 2. 本机回环接口规范（`127.0.0.1:28765`）
 
@@ -213,6 +214,7 @@ adb shell 'printf "GET /now-playing HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: c
 ```bash
 cd lovely_lyrics_rapp
 npm install
+node --test tests/lrcEngine.test.mjs
 
 # 资源索引生成 -> 权限审查 -> TypeScript 与清单校验 -> 签名打包 (.rpk)
 npm run resources
