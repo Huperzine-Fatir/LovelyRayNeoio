@@ -15,6 +15,7 @@ export interface LocalNowPlayingSnapshot {
   title: string
   artist: string
   album: string
+  neteaseMediaId: string
   positionMs: number
   durationMs: number
   playbackSpeed: number
@@ -280,6 +281,12 @@ export async function fetchLocalNowPlaying(): Promise<LocalNowPlayingSnapshot | 
       return null
     }
     lastBridgeError = ''
+    // Media IDs are scoped to the player. Older bridges omit this field entirely.
+    const packageName = toStr(raw.packageName)
+    const mediaId = toStr(raw.mediaId).trim()
+    const neteaseMediaId = packageName === 'com.netease.cloudmusic' && /^[1-9]\d{3,14}$/.test(mediaId)
+      ? mediaId
+      : ''
     return {
       ok: toBool(raw.ok),
       bridgeEnabled: toBool(raw.bridgeEnabled),
@@ -288,7 +295,8 @@ export async function fetchLocalNowPlaying(): Promise<LocalNowPlayingSnapshot | 
       active: toBool(raw.active),
       playing: toBool(raw.playing),
       playbackState: toNum(raw.playbackState, 0),
-      packageName: toStr(raw.packageName),
+      packageName,
+      neteaseMediaId,
       appName: toStr(raw.appName),
       title: toStr(raw.title),
       artist: toStr(raw.artist),

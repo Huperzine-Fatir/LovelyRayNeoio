@@ -348,6 +348,11 @@ public final class LocalMediaBridgeServer {
                 m.put("title", safeStr(track.title));
                 m.put("artist", safeStr(track.artist));
                 m.put("album", safeStr(track.album));
+                // Media IDs are player-specific and may contain private URIs. Only expose
+                // numeric NetEase candidates, using the same bounds as RApp share links.
+                boolean isNetEaseSong = SystemMediaBridge.PKG_NETEASE.equals(track.packageName)
+                        && safeStr(track.mediaId).matches("[1-9][0-9]{3,14}");
+                m.put("mediaId", isNetEaseSong ? track.mediaId : "");
                 m.put("positionMs", track.getInterpolatedPositionMs());
                 m.put("durationMs", Math.max(0L, track.durationMs));
                 m.put("playbackSpeed", (double) (track.playbackSpeed > 0f ? track.playbackSpeed : 1.0f));
@@ -372,6 +377,7 @@ public final class LocalMediaBridgeServer {
                 m.put("title", "");
                 m.put("artist", "");
                 m.put("album", "");
+                m.put("mediaId", "");
                 m.put("positionMs", 0L);
                 m.put("durationMs", 0L);
                 m.put("playbackSpeed", 1.0d);

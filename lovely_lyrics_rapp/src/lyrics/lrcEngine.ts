@@ -25,6 +25,7 @@ export interface ParsedSong {
 }
 
 const TIME_TAG_RE = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g
+const OFFSET_TAG_RE = /^\[offset:\s*([+-]?\d+)\s*\]$/i
 const META_LINE_RE = /^(作词|作曲|编曲|制作人|混音|母带|录音|吉他|贝斯|鼓|弦乐|和声|监制|统筹|出品|发行|词|曲|词\/曲|Lyricist|Composer|Arranger|Producer)\s*[:：]/i
 
 interface RawTimedLine {
@@ -35,10 +36,17 @@ interface RawTimedLine {
 function parseSingleLrcTrack(lrc: string): RawTimedLine[] {
   if (!lrc) return []
   const result: RawTimedLine[] = []
+  let offsetMs = 0
   const rawLines = lrc.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')
   for (const raw of rawLines) {
     const line = raw.trim()
     if (!line) continue
+    const offset = OFFSET_TAG_RE.exec(line)
+    if (offset) {
+      const value = Number(offset[1])
+      if (Number.isSafeInteger(value)) offsetMs = value
+      continue
+    }
     TIME_TAG_RE.lastIndex = 0
     const times: number[] = []
     let match: RegExpExecArray | null
@@ -61,6 +69,11 @@ function parseSingleLrcTrack(lrc: string): RawTimedLine[] {
     for (const t of times) {
       result.push({ timeMs: t, text })
     }
+  }
+  // The tag applies to the entire track, even after the first timestamp.
+  // Match LyricsTeleprompterBridge: positive offsets show lyrics earlier.
+  if (offsetMs !== 0) {
+    for (const line of result) line.timeMs -= offsetMs
   }
   result.sort((a, b) => a.timeMs - b.timeMs)
   return result
@@ -195,7 +208,7 @@ export function parseMultiTrackLrc(
       .replace(/\r\n/g, '\n')
       .split('\n')
       .map(s => s.replace(TIME_TAG_RE, '').trim())
-      .filter(s => s.length > 0)
+      .filter(s => s.length > 0 && !OFFSET_TAG_RE.test(s))
     if (plainLines.length > 0) {
       return buildPlainTextSong(track, plainLines.join('\n'))
     }
@@ -229,6 +242,8 @@ export function parseMultiTrackLrc(
     })
   }
 
+  // Clamp only after matching: distinct early rows must not merge at zero.
+  for (const line of merged) line.timeMs = Math.max(0, line.timeMs)
   const lastTime = merged[merged.length - 1]?.timeMs ?? 0
   const durationMs = Math.max(track.durationMs, lastTime + 8000)
   return {

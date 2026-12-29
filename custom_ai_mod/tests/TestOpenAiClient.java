@@ -1929,6 +1929,7 @@ public final class TestOpenAiClient {
         mockTrack.title = "晴天";
         mockTrack.artist = "周杰伦";
         mockTrack.album = "叶惠美";
+        mockTrack.mediaId = "123456";
         mockTrack.playbackState = 3; // PlaybackState.STATE_PLAYING
         mockTrack.positionMs = 42150L;
         mockTrack.lastPositionUpdateElapsedMs = 0L; // deterministic for JVM test
@@ -1987,6 +1988,7 @@ public final class TestOpenAiClient {
         assertEq("周杰伦", npObj.get("artist"), "now-playing artist");
         assertEq(42150, JsonMini.getInt(npObj, "positionMs", -1), "now-playing positionMs");
         assertEq("186016", npObj.get("hintSongId"), "now-playing matching hintSongId");
+        assertEq("123456", npObj.get("mediaId"), "session ID is independent of the hint");
 
         // /now-playing with mismatched SongHint clears hint fields
         hintBox[0] = new SystemMediaBridge.SongHint(SystemMediaBridge.PKG_QQMUSIC, "", "0039MnYb", "稻香", "周杰伦");
@@ -1994,6 +1996,15 @@ public final class TestOpenAiClient {
                 LocalMediaBridgeServer.routeRequest("GET", "/now-playing", "", provider).jsonBody);
         assertEq("", npNoHint.get("hintSongId"), "mismatched hint cleared");
         assertEq("", npNoHint.get("hintSongMid"), "mismatched hintMid cleared");
+        assertEq("123456", npNoHint.get("mediaId"), "session ID without a matching hint");
+
+        mockTrack.packageName = SystemMediaBridge.PKG_QQMUSIC;
+        assertEq("", JsonMini.parseObject(LocalMediaBridgeServer.routeRequest(
+                "GET", "/now-playing", "", provider).jsonBody).get("mediaId"), "ignore other players' IDs");
+        mockTrack.packageName = SystemMediaBridge.PKG_NETEASE;
+        mockTrack.mediaId = "content://local/123456";
+        assertEq("", JsonMini.parseObject(LocalMediaBridgeServer.routeRequest(
+                "GET", "/now-playing", "", provider).jsonBody).get("mediaId"), "do not expose URIs");
 
         // POST /control JSON & query param
         LocalMediaBridgeServer.HttpResponse ctrlNext =
@@ -2016,6 +2027,7 @@ public final class TestOpenAiClient {
                 LocalMediaBridgeServer.routeRequest("GET", "/now-playing", "", provider).jsonBody);
         assertEq(false, npOff.get("bridgeEnabled"), "teleprompter mode disables bridge");
         assertEq(false, npOff.get("active"), "teleprompter mode reports inactive");
+        assertEq("", npOff.get("mediaId"), "inactive bridge has no media ID");
         assertEq("teleprompter", npOff.get("outputTarget"), "teleprompter outputTarget");
 
         Map<String, Object> ctrlOff = JsonMini.parseObject(
