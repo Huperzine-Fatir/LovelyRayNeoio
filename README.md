@@ -35,7 +35,8 @@
   <a href="#-大模型配置与速查表">模型速查</a> ·
   <a href="#-语音指令速查">语音指令</a> ·
   <a href="./RAPP_DEVELOPMENT_GUIDE.md">RApp 开发指南</a> ·
-  <a href="./MODIFICATION_GUIDE.md">逆向技术规范</a>
+  <a href="./MODIFICATION_GUIDE.md">逆向技术规范</a> ·
+  <a href="#-contributors">Contributors</a>
 </p>
 
 <br/>
@@ -316,6 +317,31 @@ python3 -c "import glob,os,subprocess; st=glob.glob('custom_ai_mod/stubs/**/*.ja
 *(Windows 下请将 `-cp` 分隔符 `:` 改为 `;`。)*
 
 </details>
+
+---
+
+## 👥 Contributors
+
+感谢以下贡献者对 **LovelyRayNeoio** 的付出与改进：
+
+<table>
+  <tr>
+    <td align="center" width="180">
+      <a href="https://github.com/Tokeii0">
+        <img src="https://avatars.githubusercontent.com/u/111427585?v=4&s=96" width="64" height="64" alt="Tokeii0" /><br/>
+        <sub><b>Tokeii0</b></sub>
+      </a><br/>
+      <sub>项目发起 & 核心维护</sub>
+    </td>
+    <td align="center" width="180">
+      <a href="https://github.com/Huperzine-Fatir">
+        <img src="https://avatars.githubusercontent.com/u/89185905?v=4&s=96" width="64" height="64" alt="Huperzine-Fatir" /><br/>
+        <sub><b>Huperzine-Fatir</b></sub>
+      </a><br/>
+      <sub>网易云 ID 精准取词 & LRC offset 对齐 (<a href="https://github.com/Tokeii0/LovelyRayNeoio/pull/1">PR #1</a>)</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 
