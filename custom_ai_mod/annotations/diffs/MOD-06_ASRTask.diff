@@ -1,6 +1,6 @@
 --- orig/ASRTask.smali
 +++ patched/ASRTask.smali
-@@ -334,8 +334,14 @@
+@@ -365,8 +365,14 @@
  
  .method private final nativeOnAsrResult(Ljava/lang/String;Z)V
      .registers 14
@@ -15,7 +15,25 @@
  
      move-result-object v0
  
-@@ -611,8 +617,19 @@
+@@ -433,8 +439,17 @@
+ 
+ .method private final nativeOnAsrResultWithSegment(Ljava/lang/String;ZJJJILjava/lang/String;Z)V
+     .registers 26
+ 
++    # ==================== [RAYNEO_CUSTOM_AI_MOD START : MOD-06F | Feed v1.1.10+ segmented ASR clauses (Proactive/Copilot) into SubtextGalgameEngine] ====================
++    move-object/from16 v0, p0
++    iget-object v1, v0, Lcom/rayneo/airuntime/controller/ASRTask;->name:Ljava/lang/String;
++    move-object/from16 v2, p1
++    move/from16 v3, p2
++    invoke-static {v0, v1, v2, v3}, Lcom/rayneo/customai/CustomAiHooks;->onAsrTaskResult(Lcom/rayneo/airuntime/controller/ASRTask;Ljava/lang/String;Ljava/lang/String;Z)V
++    # ==================== [RAYNEO_CUSTOM_AI_MOD END : MOD-06F] ====================
++
++
+     invoke-static {}, Lcom/rayneo/airuntime/AiRuntimeNativeKt;->getLoggerBridge()Lcom/rayneo/airuntime/bridge/RayNeoLoggerBridge;
+ 
+     move-result-object v0
+ 
+@@ -824,8 +839,19 @@
  .end method
  
  .method private final nativeOnProactiveHint(Ljava/lang/String;ZLjava/lang/String;Ljava/lang/String;Ljava/lang/String;)V
@@ -35,7 +53,7 @@
      invoke-static {}, Lcom/rayneo/airuntime/AiRuntimeNativeKt;->getLoggerBridge()Lcom/rayneo/airuntime/bridge/RayNeoLoggerBridge;
  
      move-result-object v0
-@@ -936,8 +953,14 @@
+@@ -1149,8 +1175,14 @@
  
  .method public final initTask(Lcom/rayneo/airuntime/controller/RayNeoASRConfig;Lcom/rayneo/airuntime/bridge/AudioRecorderBridge$AudioRecorderAdapter;Lcom/rayneo/airuntime/controller/ASRResultListener;)Z
      .registers 5
@@ -50,7 +68,7 @@
  
      invoke-static {p1, v0}, Lkotlin/jvm/internal/r;->f(Ljava/lang/Object;Ljava/lang/String;)V
  
-@@ -1008,8 +1031,14 @@
+@@ -1221,8 +1253,14 @@
  
  .method public final releaseTask()Z
      .registers 3
@@ -65,7 +83,7 @@
  
      if-eqz v0, :cond_15
  
-@@ -1179,8 +1208,14 @@
+@@ -1392,8 +1430,14 @@
  
  .method public final stopTask()Z
      .registers 7

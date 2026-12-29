@@ -760,6 +760,31 @@ def patch_asr_task(src: str) -> str:
         block_6e,
         "MOD-06E ASRTask.nativeOnProactiveHint",
     )
+
+    # MOD-06F (optional, RayNeo AI v1.1.10+): nativeOnAsrResultWithSegment(String, Z, J, J, J, I, String, Z)V
+    # Note: 26 registers -> p0=v14, p1=v15, p2=v16; move into v0..v3 before 4-bit invoke-static!
+    seg_sig = r"private final nativeOnAsrResultWithSegment\(Ljava/lang/String;ZJJJILjava/lang/String;Z\)V"
+    if re.search(seg_sig, out):
+        block_6f = wrap_block(
+            "MOD-06F",
+            "Feed v1.1.10+ segmented ASR clauses (Proactive/Copilot) into SubtextGalgameEngine",
+            "\n".join(
+                [
+                    "    move-object/from16 v0, p0",
+                    "    iget-object v1, v0, Lcom/rayneo/airuntime/controller/ASRTask;->name:Ljava/lang/String;",
+                    "    move-object/from16 v2, p1",
+                    "    move/from16 v3, p2",
+                    "    invoke-static {v0, v1, v2, v3}, Lcom/rayneo/customai/CustomAiHooks;->onAsrTaskResult(Lcom/rayneo/airuntime/controller/ASRTask;Ljava/lang/String;Ljava/lang/String;Z)V",
+                ]
+            ),
+        )
+        out = replace_in_method(
+            out,
+            seg_sig,
+            r"^\s*\.(?:registers|locals)\s+\d+",
+            block_6f,
+            "MOD-06F ASRTask.nativeOnAsrResultWithSegment",
+        )
     return out
 
 
@@ -1043,6 +1068,61 @@ def patch_amap_key_setup(src: str, cls_desc: str) -> str:
     return src[:method_m.start()] + patched_body + src[method_m.end():]
 
 
+def patch_server_headers_sync(src: str, cls_desc: str) -> str:
+    """
+    MOD-12: Read-only tap on Flutter MethodChannel 'voice_assistant_set_server_headers'
+    inside rayneo_venus_sdk_plugin to capture live RayNeo cloud auth headers
+    (xtcl-access-token, time-zone, device headers, etc.) and business API customUrl
+    for full-history All-Day Lifelog cloud export.
+    """
+    anchor_pos = src.find('"voice_assistant_set_server_headers"')
+    if anchor_pos < 0:
+        raise RuntimeError(f"Could not find 'voice_assistant_set_server_headers' anchor in {cls_desc}")
+
+    # Slice the handler window (typically ~200 lines / < 8000 chars)
+    win_start = anchor_pos
+    win_end = min(len(src), anchor_pos + 10000)
+    window = src[win_start:win_end]
+
+    # Match both branches storing customUrl + putAll(headers) into the shared server-headers holder
+    pat = re.compile(
+        r"(iput-object\s+(v\d+|p\d+),\s*(v\d+|p\d+),\s*L[^;]+;->[^:]+:Ljava/lang/String;\s+"
+        r"iget-object\s+(v\d+|p\d+),\s*\3,\s*L[^;]+;->[^:]+:Ljava/util/LinkedHashMap;\s+"
+        r"invoke-virtual\s+\{\4\},\s*Ljava/util/LinkedHashMap;->clear\(\)V\s+"
+        r"invoke-interface\s+\{\4,\s*(v\d+|p\d+)\},\s*Ljava/util/Map;->putAll\(Ljava/util/Map;\)V)"
+        r"(\s+goto\s+:\w+\s+:\w+\s+"
+        r"iget-object\s+(v\d+|p\d+),\s*\3,\s*L[^;]+;->[^:]+:Ljava/util/LinkedHashMap;\s+"
+        r"invoke-interface\s+\{\7,\s*\5\},\s*Ljava/util/Map;->putAll\(Ljava/util/Map;\)V)"
+    )
+    m = pat.search(window)
+    if not m:
+        raise RuntimeError(f"Could not match voice_assistant_set_server_headers putAll branches in {cls_desc}")
+
+    url_reg = m.group(2)
+    map1_reg = m.group(4)
+    map2_reg = m.group(7)
+
+    for rname, rval in [("url_reg", url_reg), ("map1_reg", map1_reg), ("map2_reg", map2_reg)]:
+        if not rval.startswith("v") or int(rval[1:]) > 15:
+            raise RuntimeError(f"MOD-12 register {rname}={rval} exceeds 4-bit invoke-static range in {cls_desc}")
+
+    hook_sig = "Lcom/rayneo/customai/CustomAiHooks;->onServerHeadersSync(Ljava/lang/Object;Ljava/lang/Object;)V"
+    block_12a = wrap_block(
+        "MOD-12A",
+        "Capture live Flutter server headers + customUrl for Lifelog cloud export",
+        f"    invoke-static {{{map1_reg}, {url_reg}}}, {hook_sig}",
+    )
+    block_12b = wrap_block(
+        "MOD-12B",
+        "Capture incremental Flutter server headers update for Lifelog cloud export",
+        f"    invoke-static {{{map2_reg}, {map2_reg}}}, {hook_sig}",
+    )
+
+    patched_match = m.group(1) + "\n\n" + block_12a + m.group(6) + "\n\n" + block_12b
+    new_window = window[:m.start()] + patched_match + window[m.end():]
+    return src[:win_start] + new_window + src[win_end:]
+
+
 def locate_target_dex(apk_path: Path) -> tuple[list[str], str]:
     with zipfile.ZipFile(apk_path, "r") as zf:
         dex_names = sorted(
@@ -1062,6 +1142,7 @@ def locate_target_dex(apk_path: Path) -> tuple[list[str], str]:
             b"translateResult forward to glass skipped",
             b"[AO_TRACE][A8_SEND_RESULT]",
             b"event=amap_activation",
+            b"voice_assistant_set_server_headers",
         ]
         found = []
         for dn in dex_names:
@@ -1177,6 +1258,33 @@ def discover_amap_key_setup_smali(smali_dirs: dict[str, Path]) -> tuple[str, str
     desc = f"L{no_ext};"
     short_name = f"AmapKeySetup_{cand.stem}"
     print(f"[OK] Dynamically discovered AMap key setup: {dn}:{rel_path} ({desc})")
+    return rel_path, short_name, desc
+
+
+def discover_server_headers_sync_smali(smali_dirs: dict[str, Path]) -> tuple[str, str, str] | None:
+    """Scans baksmali directories to dynamically locate the voice_assistant_set_server_headers handler (MOD-12)."""
+    hits: list[tuple[str, Path]] = []
+    for dn, sdir in smali_dirs.items():
+        plugin_dir = sdir / "com" / "rayneo" / "rayneo_venus_sdk_plugin"
+        if not plugin_dir.exists():
+            continue
+        for cand in sorted(plugin_dir.glob("*.smali")):
+            if "$" in cand.name:
+                continue
+            txt = cand.read_text(encoding="utf-8", errors="ignore")
+            if '"voice_assistant_set_server_headers"' in txt and '"customUrl"' in txt and "Ljava/util/Map;->putAll(Ljava/util/Map;)V" in txt:
+                hits.append((dn, cand))
+    if not hits:
+        print("[WARN] voice_assistant_set_server_headers handler not found; skipping optional MOD-12")
+        return None
+    if len(hits) != 1:
+        raise RuntimeError(f"Expected 1 voice_assistant_set_server_headers handler, found {len(hits)}: {hits}")
+    dn, cand = hits[0]
+    rel_path = cand.relative_to(smali_dirs[dn]).as_posix()
+    no_ext = rel_path[:-6]
+    desc = f"L{no_ext};"
+    short_name = f"ServerHeadersSync_{cand.stem}"
+    print(f"[OK] Dynamically discovered ServerHeadersSync: {dn}:{rel_path} ({desc})")
     return rel_path, short_name, desc
 
 
@@ -1454,6 +1562,7 @@ def patch_apk(input_apk: Path, output_apk: Path) -> None:
         cap_rel_path, cap_short_name, cap_desc = discover_caption_hub_smali(smali_dirs)
         ao_mgr_info = discover_always_on_manager_smali(smali_dirs)
         amap_key_info = discover_amap_key_setup_smali(smali_dirs)
+        hdr_sync_info = discover_server_headers_sync_smali(smali_dirs)
 
         target_classes = dict(STATIC_TARGET_CLASSES)
         target_classes["MOD-05"] = (bridge_rel_path, bridge_short_name)
@@ -1478,6 +1587,10 @@ def patch_apk(input_apk: Path, output_apk: Path) -> None:
             amap_rel_path, amap_short_name, amap_desc = amap_key_info
             target_classes["MOD-11"] = (amap_rel_path, amap_short_name)
             patchers["MOD-11"] = lambda s: patch_amap_key_setup(s, amap_desc)
+        if hdr_sync_info is not None:
+            hdr_rel_path, hdr_short_name, hdr_desc = hdr_sync_info
+            target_classes["MOD-12"] = (hdr_rel_path, hdr_short_name)
+            patchers["MOD-12"] = lambda s: patch_server_headers_sync(s, hdr_desc)
 
         for dn, smali_dir in smali_dirs.items():
             patched_rels: list[str] = []

@@ -96,6 +96,7 @@ public final class CustomAiHooks {
                     + "|开始录音|停止录音|结束录音|打开录音"
                     + "|关机|重启眼镜|退下|退出语音|不用了|没事了|闭嘴|别说了"
                     + "|导音鳍|轻语模式|澎湃模式|标准模式|切换音效|播报通知|读一下通知|查看通知|勿扰模式|锁屏|息屏|截屏"
+                    + "|切换显示模式|显示模式|单目显示|双目显示"
                     + "|金矿猎手|电子萌宠|打开萌宠|息屏互动"
                     + "|办公搭子|打开办公搭子|workbuddy|豆包工作|千问办公|rayneo\\s*park|打开应用商店|打开应用市场)"
                     + "|^(再见|拜拜|退出)$",
@@ -115,6 +116,7 @@ public final class CustomAiHooks {
             "(拍一下看看|帮我看看这|看看这是什么|看一下这是什么|眼前是什么|前面是什么|帮我识别一下|看图识物"
                     + "|同声传译|打开同传|开启同传|打开实时翻译|打开翻译|启动翻译|开启翻译|关闭翻译|退出翻译|切换翻译引擎|面对面翻译"
                     + "|实时回溯|开启回溯|打开回溯|追回刚才|回溯刚才|live\\s*rewind"
+                    + "|对话辅助|打开对话辅助|开启对话辅助|启动对话辅助|关闭对话辅助|退出对话辅助"
                     + "|我刚才放哪|我之前说过|查找我的记忆|搜索我的记忆|记忆传送门|全天智记)",
             Pattern.CASE_INSENSITIVE);
 
@@ -429,6 +431,9 @@ public final class CustomAiHooks {
     public static void onAssistantInitWorkflow(
             AssistantController ctrl, RayNeoAiConfig config, AiResultListener listener) {
         try {
+            if (config != null) {
+                LifelogCloudExporter.captureFromServerConfig(appContext, config.getServerConfig());
+            }
             if (config == null || listener == null) return;
             String uuid = safeStr(config.getUuid());
             lastSessionUuid = uuid;
@@ -2464,6 +2469,10 @@ public final class CustomAiHooks {
                             (AlwaysOnController) a, i1, (String) b);
                     break;
                 case 6:
+                    if (b instanceof RayNeoAlwaysOnConfig) {
+                        LifelogCloudExporter.captureFromServerConfig(
+                                appContext, ((RayNeoAlwaysOnConfig) b).getServerConfig());
+                    }
                     SingAlongLyricsEngine.onAlwaysOnInitWorkflow(
                             (AlwaysOnController) a, (RayNeoAlwaysOnConfig) b);
                     break;
@@ -2491,6 +2500,16 @@ public final class CustomAiHooks {
         } catch (Throwable t) {
             Log.w(TAG, "resolveAlwaysOnRealtimeFlag error: " + t.getMessage());
             return origInRealtimePage;
+        }
+    }
+
+    // ==================== MOD-12: VoiceAssistant Server Headers & Host Sync Tap ====================
+
+    public static void onServerHeadersSync(Object headersObj, Object customUrlObj) {
+        try {
+            LifelogCloudExporter.onServerHeadersSync(appContext, headersObj, customUrlObj);
+        } catch (Throwable t) {
+            Log.w(TAG, "onServerHeadersSync error: " + t.getMessage());
         }
     }
 

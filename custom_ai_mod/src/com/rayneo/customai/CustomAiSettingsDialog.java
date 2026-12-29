@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Theme-independent dark UI settings & call-history dialog built purely with
@@ -458,6 +459,48 @@ public final class CustomAiSettingsDialog {
         };
         btnHistory.setOnClickListener(openHistClick);
         tvLatestSummary.setOnClickListener(openHistClick);
+
+        // ==================== Card 1.5: Lifelog Cloud Full-History Exporter ====================
+        LinearLayout cardLifelog = addCardSection(activity, root, "📓 全天智记 · 云端全量历史导出");
+
+        final TextView tvLifelogAuthStatus = new TextView(activity);
+        tvLifelogAuthStatus.setTextColor(Color.rgb(226, 232, 240));
+        tvLifelogAuthStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+        tvLifelogAuthStatus.setLineSpacing(dp(activity, 2), 1f);
+        tvLifelogAuthStatus.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
+        LinearLayout.LayoutParams lfStatLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lfStatLp.bottomMargin = dp(activity, 8);
+        cardLifelog.addView(tvLifelogAuthStatus, lfStatLp);
+
+        final Runnable refreshLifelogAuthCard = new Runnable() {
+            @Override
+            public void run() {
+                LifelogCloudExporter.AuthSnapshot snap = LifelogCloudExporter.getAuthSnapshot(activity);
+                if (snap.hasAccessToken()) {
+                    setStatusBanner(activity, tvLifelogAuthStatus,
+                            Color.rgb(6, 78, 59), COL_EMERALD_BRIGHT,
+                            LifelogCloudExporter.getAuthStatusSummary(activity));
+                } else {
+                    setStatusBanner(activity, tvLifelogAuthStatus,
+                            Color.rgb(30, 58, 138), Color.rgb(59, 130, 246),
+                            LifelogCloudExporter.getAuthStatusSummary(activity));
+                }
+            }
+        };
+        refreshLifelogAuthCard.run();
+
+        Button btnOpenLifelogExport = makePillBtn(
+                activity, "📥 打开全天智记云端导出（Markdown / ZIP / 原始JSON）", COL_BLUE, Color.rgb(96, 165, 250), 12.5f);
+        btnOpenLifelogExport.setPadding(dp(activity, 10), dp(activity, 10), dp(activity, 10), dp(activity, 10));
+        btnOpenLifelogExport.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                showLifelogExportDialog(activity, refreshLifelogAuthCard);
+            }
+        });
+        cardLifelog.addView(btnOpenLifelogExport, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // ==================== Card 2: Switches ====================
         LinearLayout cardSwitches = addCardSection(activity, root, "🎛️ 核心接管与行为开关");
@@ -2254,6 +2297,477 @@ public final class CustomAiSettingsDialog {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         frame.footer.addView(btnCopy, c1);
         frame.footer.addView(btnClose, c2);
+
+        frame.dialog.show();
+    }
+
+    // ==================== Lifelog Cloud Full-History Export Modal ====================
+
+    private static void showLifelogExportDialog(final Activity activity, final Runnable onDismissRefresh) {
+        if (activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+
+        final DialogFrame frame = createBaseDialog(
+                activity,
+                "📓 全天智记云端全量导出",
+                "直连雷鸟云端智记接口 · 自动复用当前登录态 · 导出 Markdown / 按天分文件 ZIP / 原始 JSON",
+                0.68f
+        );
+        LinearLayout body = frame.body;
+
+        final AtomicBoolean isRunning = new AtomicBoolean(false);
+        final AtomicBoolean cancelFlag = new AtomicBoolean(false);
+        final LifelogCloudExporter.ExportResult[] lastResultHolder = new LifelogCloudExporter.ExportResult[1];
+
+        // 1. Auth Status & Connectivity Probe Card
+        LinearLayout cardAuth = addCardSection(activity, body, "🔐 云端登录态与接口连通性");
+
+        final TextView tvAuthStatus = new TextView(activity);
+        tvAuthStatus.setTextColor(COL_TEXT_PRIMARY);
+        tvAuthStatus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+        tvAuthStatus.setLineSpacing(dp(activity, 2), 1f);
+        tvAuthStatus.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
+        LinearLayout.LayoutParams authLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        authLp.bottomMargin = dp(activity, 8);
+        cardAuth.addView(tvAuthStatus, authLp);
+
+        final Runnable refreshAuthBanner = new Runnable() {
+            @Override
+            public void run() {
+                LifelogCloudExporter.AuthSnapshot snap = LifelogCloudExporter.getAuthSnapshot(activity);
+                if (snap.hasAccessToken()) {
+                    setStatusBanner(activity, tvAuthStatus,
+                            Color.rgb(6, 78, 59), COL_EMERALD_BRIGHT,
+                            LifelogCloudExporter.getAuthStatusSummary(activity));
+                } else {
+                    setStatusBanner(activity, tvAuthStatus,
+                            Color.rgb(120, 53, 15), Color.rgb(245, 158, 11),
+                            LifelogCloudExporter.getAuthStatusSummary(activity));
+                }
+            }
+        };
+        refreshAuthBanner.run();
+
+        LinearLayout authBtnRow = new LinearLayout(activity);
+        authBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+        cardAuth.addView(authBtnRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final Button btnProbe = makePillBtn(activity, "🔌 测试连通并扫描记录天数", COL_SKY, Color.rgb(56, 189, 248), 11.5f);
+        btnProbe.setPadding(dp(activity, 8), dp(activity, 9), dp(activity, 8), dp(activity, 9));
+        final Button btnToggleManual = makePillBtn(activity, "⚙ 手动覆盖", COL_SLATE_BTN, COL_BORDER_INPUT, 11.5f);
+        btnToggleManual.setPadding(dp(activity, 10), dp(activity, 9), dp(activity, 10), dp(activity, 9));
+
+        LinearLayout.LayoutParams ab1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.8f);
+        ab1.rightMargin = dp(activity, 6);
+        LinearLayout.LayoutParams ab2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        authBtnRow.addView(btnProbe, ab1);
+        authBtnRow.addView(btnToggleManual, ab2);
+
+        final TextView tvProbeResult = new TextView(activity);
+        tvProbeResult.setTextColor(COL_TEXT_PRIMARY);
+        tvProbeResult.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.2f);
+        tvProbeResult.setLineSpacing(dp(activity, 2), 1f);
+        tvProbeResult.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
+        tvProbeResult.setVisibility(View.GONE);
+        LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        prLp.topMargin = dp(activity, 8);
+        cardAuth.addView(tvProbeResult, prLp);
+
+        // Collapsible manual override section (only needed if user wants to override host/token)
+        final LinearLayout manualBox = new LinearLayout(activity);
+        manualBox.setOrientation(LinearLayout.VERTICAL);
+        manualBox.setVisibility(View.GONE);
+        LinearLayout.LayoutParams mbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mbLp.topMargin = dp(activity, 8);
+        cardAuth.addView(manualBox, mbLp);
+
+        addFieldLabel(activity, manualBox, "手动指定 API 域名（留空则自动使用雷鸟生产地址）", false);
+        final EditText etManualHost = makeEdit(
+                activity, LifelogCloudExporter.DEFAULT_BASE_URL,
+                LifelogCloudExporter.getManualBaseUrl(activity),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, true);
+        manualBox.addView(etManualHost);
+
+        addFieldLabel(activity, manualBox, "手动指定 xtcl-access-token（留空则使用自动捕获凭证）", true);
+        final EditText etManualToken = makeEdit(
+                activity, "留空即自动复用登录态",
+                LifelogCloudExporter.getManualToken(activity),
+                InputType.TYPE_CLASS_TEXT, true);
+        manualBox.addView(etManualToken);
+
+        LinearLayout manualActionRow = new LinearLayout(activity);
+        manualActionRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams maLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        maLp.topMargin = dp(activity, 8);
+        manualBox.addView(manualActionRow, maLp);
+
+        Button btnSaveManual = makePillBtn(activity, "应用手动配置", COL_EMERALD, COL_EMERALD_BRIGHT, 11.5f);
+        Button btnClearManual = makePillBtn(activity, "恢复自动捕获", COL_SLATE_BTN, COL_BORDER_INPUT, 11.5f);
+        LinearLayout.LayoutParams m1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        m1.rightMargin = dp(activity, 6);
+        LinearLayout.LayoutParams m2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        manualActionRow.addView(btnSaveManual, m1);
+        manualActionRow.addView(btnClearManual, m2);
+
+        btnToggleManual.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                manualBox.setVisibility(manualBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+            }
+        });
+        btnSaveManual.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                LifelogCloudExporter.setManualOverride(
+                        activity,
+                        etManualHost.getText().toString(),
+                        etManualToken.getText().toString()
+                );
+                refreshAuthBanner.run();
+                if (onDismissRefresh != null) onDismissRefresh.run();
+                Toast.makeText(activity, "已更新凭证配置", Toast.LENGTH_SHORT).show();
+            }
+        });
+        btnClearManual.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                etManualHost.setText("");
+                etManualToken.setText("");
+                LifelogCloudExporter.setManualOverride(activity, "", "");
+                refreshAuthBanner.run();
+                if (onDismissRefresh != null) onDismissRefresh.run();
+                Toast.makeText(activity, "已恢复自动捕获模式", Toast.LENGTH_SHORT).show();
+            }
+        });
+
+        // 2. Date Range & Content Options Card
+        LinearLayout cardOpts = addCardSection(activity, body, "📅 导出范围与内容选项");
+
+        addFieldLabel(activity, cardOpts, "选择时间范围", false);
+        final SegmentSelector segRange = new SegmentSelector(
+                activity,
+                new String[]{"今日", "近 7 天", "近 30 天", "全部历史", "自定义"},
+                11f
+        );
+        segRange.setSelectedIndex(3); // Default to 全部历史
+        cardOpts.addView(segRange, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final LinearLayout customDateRow = new LinearLayout(activity);
+        customDateRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams cdrLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cdrLp.topMargin = dp(activity, 8);
+        cardOpts.addView(customDateRow, cdrLp);
+
+        final EditText etStartDate = addGridInput(activity, customDateRow, "开始日期 (YYYY-MM-DD)",
+                LifelogCloudExporter.daysAgoYmd(29), false);
+        final EditText etEndDate = addGridInput(activity, customDateRow, "结束日期 (YYYY-MM-DD)",
+                LifelogCloudExporter.daysAgoYmd(0), true);
+        customDateRow.setVisibility(View.GONE);
+
+        segRange.setOnChangedListener(new Runnable() {
+            @Override
+            public void run() {
+                int idx = segRange.getSelectedIndex();
+                customDateRow.setVisibility(idx == 4 ? View.VISIBLE : View.GONE);
+                if (idx == 0) {
+                    String today = LifelogCloudExporter.daysAgoYmd(0);
+                    etStartDate.setText(today);
+                    etEndDate.setText(today);
+                } else if (idx == 1) {
+                    etStartDate.setText(LifelogCloudExporter.daysAgoYmd(6));
+                    etEndDate.setText(LifelogCloudExporter.daysAgoYmd(0));
+                } else if (idx == 2) {
+                    etStartDate.setText(LifelogCloudExporter.daysAgoYmd(29));
+                    etEndDate.setText(LifelogCloudExporter.daysAgoYmd(0));
+                }
+            }
+        });
+
+        addHairlineDivider(activity, cardOpts, 8);
+        final ToggleRow swIncEvents = new ToggleRow(
+                activity, "事件与完整转写原文", "包含时间线事件、地点/行程、参与人、AI 摘要与逐句说话人转写", true);
+        final ToggleRow swIncJournal = new ToggleRow(
+                activity, "每日 AI 总结 (Journal)", "拉取官方每日分段回顾与总结卡片内容", true);
+        final ToggleRow swIncDiaries = new ToggleRow(
+                activity, "小雷日记", "拉取对应日期范围的小雷日记全文", true);
+        final ToggleRow swIncZipJson = new ToggleRow(
+                activity, "同时打包按天分文件 ZIP + 原始 JSON",
+                "输出单文件 .md + 完整 .zip（内含 days/YYYY-MM-DD.md 与 raw_data.json，方便导入 Obsidian / Notion）",
+                true);
+
+        ToggleRow[] optRows = new ToggleRow[]{swIncEvents, swIncJournal, swIncDiaries, swIncZipJson};
+        for (int i = 0; i < optRows.length; i++) {
+            cardOpts.addView(optRows[i], new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            if (i < optRows.length - 1) addHairlineDivider(activity, cardOpts, 0);
+        }
+
+        // 3. Live Progress & Result Card
+        LinearLayout cardProgress = addCardSection(activity, body, "📊 导出进度与结果");
+
+        final TextView tvStage = new TextView(activity);
+        tvStage.setTextColor(COL_TEXT_PRIMARY);
+        tvStage.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        tvStage.setTypeface(Typeface.DEFAULT_BOLD);
+        tvStage.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
+        setStatusBanner(activity, tvStage, COL_BG_INPUT, COL_BORDER,
+                "就绪：文件将自动保存至手机 Download/RayNeo_Lifelog/ 目录");
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stLp.bottomMargin = dp(activity, 8);
+        cardProgress.addView(tvStage, stLp);
+
+        final TextView tvLogBox = new TextView(activity);
+        tvLogBox.setTextColor(Color.rgb(203, 213, 225));
+        tvLogBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.8f);
+        tvLogBox.setLineSpacing(dp(activity, 2), 1f);
+        tvLogBox.setTextIsSelectable(true);
+        tvLogBox.setPadding(dp(activity, 10), dp(activity, 8), dp(activity, 10), dp(activity, 8));
+        GradientDrawable logBg = new GradientDrawable();
+        logBg.setColor(COL_BG_INPUT);
+        logBg.setCornerRadius(dp(activity, 8));
+        logBg.setStroke(dp(activity, 1), COL_BORDER);
+        tvLogBox.setBackground(logBg);
+        tvLogBox.setText("点击「测试连通并扫描记录天数」可快速查看云端总记录天数；\n点击下方「🚀 开始导出」即可一键拉取并打包保存。");
+        cardProgress.addView(tvLogBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Post-export action row (hidden until export finishes)
+        final LinearLayout resultActionRow = new LinearLayout(activity);
+        resultActionRow.setOrientation(LinearLayout.HORIZONTAL);
+        resultActionRow.setVisibility(View.GONE);
+        LinearLayout.LayoutParams rarLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rarLp.topMargin = dp(activity, 9);
+        cardProgress.addView(resultActionRow, rarLp);
+
+        final Button btnShareFile = makePillBtn(activity, "📤 分享导出文件", COL_EMERALD, COL_EMERALD_BRIGHT, 12f);
+        btnShareFile.setPadding(dp(activity, 8), dp(activity, 10), dp(activity, 8), dp(activity, 10));
+        final Button btnCopyMd = makePillBtn(activity, "📋 复制 Markdown", COL_BLUE, Color.rgb(96, 165, 250), 12f);
+        btnCopyMd.setPadding(dp(activity, 8), dp(activity, 10), dp(activity, 8), dp(activity, 10));
+        LinearLayout.LayoutParams r1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.15f);
+        r1.rightMargin = dp(activity, 6);
+        LinearLayout.LayoutParams r2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        resultActionRow.addView(btnShareFile, r1);
+        resultActionRow.addView(btnCopyMd, r2);
+
+        btnShareFile.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                LifelogCloudExporter.ExportResult res = lastResultHolder[0];
+                if (res == null || !res.ok) return;
+                if (!LifelogCloudExporter.launchSystemShare(activity, res)) {
+                    Toast.makeText(activity, "调起系统分享失败，请直接在文件管理查看 Download/RayNeo_Lifelog/", Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+        btnCopyMd.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                LifelogCloudExporter.ExportResult res = lastResultHolder[0];
+                if (res == null || res.mergedMarkdown == null || res.mergedMarkdown.isEmpty()) return;
+                if (res.mergedMarkdown.length() > 180000) {
+                    String snippet = res.mergedMarkdown.substring(0, 180000)
+                            + "\n\n...（总字数超过 Android 剪贴板限制，完整内容已保存至 " + res.mdDisplayPath + "）";
+                    copyText(activity, "RayNeoLifelogMD", snippet,
+                            "内容较长，已复制前 18 万字；完整文件请用「分享导出文件」或在 Download/RayNeo_Lifelog/ 查看");
+                } else {
+                    copyText(activity, "RayNeoLifelogMD", res.mergedMarkdown, "已复制完整 Markdown 到剪贴板");
+                }
+            }
+        });
+
+        // Probe button handler
+        btnProbe.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (isRunning.get()) {
+                    Toast.makeText(activity, "当前有任务正在运行，请稍候", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                btnProbe.setEnabled(false);
+                setStatusBanner(activity, tvProbeResult, Color.rgb(30, 58, 138), Color.rgb(59, 130, 246),
+                        "⏳ 正在测试接口鉴权与签名，并扫描全量智记日历...");
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final LifelogCloudExporter.ProbeResult pr =
+                                LifelogCloudExporter.probeConnectionAndScan(activity, new AtomicBoolean(false));
+                        activity.runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                btnProbe.setEnabled(true);
+                                refreshAuthBanner.run();
+                                if (pr.ok) {
+                                    setStatusBanner(activity, tvProbeResult,
+                                            Color.rgb(6, 78, 59), COL_EMERALD_BRIGHT,
+                                            "✅ " + pr.message);
+                                } else {
+                                    setStatusBanner(activity, tvProbeResult,
+                                            Color.rgb(127, 29, 29), Color.rgb(239, 68, 68),
+                                            "❌ " + pr.message);
+                                }
+                            }
+                        });
+                    }
+                }, "LifelogProbe").start();
+            }
+        });
+
+        // Sticky Footer Buttons
+        final Button btnStartCancel = makePillBtn(activity, "🚀 开始导出", COL_EMERALD, COL_EMERALD_BRIGHT, 13f);
+        btnStartCancel.setPadding(dp(activity, 8), dp(activity, 11), dp(activity, 8), dp(activity, 11));
+        final Button btnClose = makePillBtn(activity, "关闭", COL_SLATE_BTN, COL_BORDER_INPUT, 13f);
+        btnClose.setPadding(dp(activity, 8), dp(activity, 11), dp(activity, 8), dp(activity, 11));
+
+        LinearLayout.LayoutParams f1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.8f);
+        f1.rightMargin = dp(activity, 8);
+        LinearLayout.LayoutParams f2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        frame.footer.addView(btnStartCancel, f1);
+        frame.footer.addView(btnClose, f2);
+
+        btnClose.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cancelFlag.set(true);
+                frame.dialog.dismiss();
+                if (onDismissRefresh != null) onDismissRefresh.run();
+            }
+        });
+
+        final StringBuilder logBuffer = new StringBuilder();
+        btnStartCancel.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (isRunning.get()) {
+                    cancelFlag.set(true);
+                    btnStartCancel.setText("⏳ 正在取消...");
+                    return;
+                }
+                if (!swIncEvents.isChecked() && !swIncJournal.isChecked() && !swIncDiaries.isChecked()) {
+                    Toast.makeText(activity, "请至少勾选一项导出内容", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+
+                final LifelogCloudExporter.ExportOptions opts = new LifelogCloudExporter.ExportOptions();
+                int rIdx = segRange.getSelectedIndex();
+                if (rIdx == 0) {
+                    String today = LifelogCloudExporter.daysAgoYmd(0);
+                    opts.startDate = today;
+                    opts.endDate = today;
+                } else if (rIdx == 1) {
+                    opts.startDate = LifelogCloudExporter.daysAgoYmd(6);
+                    opts.endDate = LifelogCloudExporter.daysAgoYmd(0);
+                } else if (rIdx == 2) {
+                    opts.startDate = LifelogCloudExporter.daysAgoYmd(29);
+                    opts.endDate = LifelogCloudExporter.daysAgoYmd(0);
+                } else if (rIdx == 3) {
+                    opts.allHistory = true;
+                } else {
+                    opts.startDate = etStartDate.getText().toString().trim();
+                    opts.endDate = etEndDate.getText().toString().trim();
+                }
+                opts.includeEvents = swIncEvents.isChecked();
+                opts.includeDailyJournal = swIncJournal.isChecked();
+                opts.includeDiaries = swIncDiaries.isChecked();
+                opts.includeRawJson = swIncZipJson.isChecked();
+                opts.exportZipBundle = swIncZipJson.isChecked();
+
+                isRunning.set(true);
+                cancelFlag.set(false);
+                lastResultHolder[0] = null;
+                resultActionRow.setVisibility(View.GONE);
+                logBuffer.setLength(0);
+                btnStartCancel.setText("⏹ 取消导出");
+                setStatusBanner(activity, tvStage, Color.rgb(30, 58, 138), Color.rgb(59, 130, 246),
+                        "⏳ [0%] 正在启动云端智记导出...");
+                tvLogBox.setText("准备连接雷鸟云端智记接口...");
+
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        final LifelogCloudExporter.ExportResult res = LifelogCloudExporter.runExport(
+                                activity,
+                                opts,
+                                cancelFlag,
+                                new LifelogCloudExporter.ProgressListener() {
+                                    @Override
+                                    public void onProgress(final int percent, final String stage, final String detailLog) {
+                                        activity.runOnUiThread(new Runnable() {
+                                            @Override
+                                            public void run() {
+                                                setStatusBanner(activity, tvStage,
+                                                        Color.rgb(30, 58, 138), Color.rgb(59, 130, 246),
+                                                        "⏳ [" + percent + "%] " + stage);
+                                                if (detailLog != null && !detailLog.isEmpty()) {
+                                                    if (logBuffer.length() > 0) logBuffer.append("\n");
+                                                    logBuffer.append("• ").append(detailLog);
+                                                    // Keep latest ~3500 chars visible to keep UI snappy
+                                                    if (logBuffer.length() > 4000) {
+                                                        logBuffer.delete(0, logBuffer.length() - 3500);
+                                                    }
+                                                    tvLogBox.setText(logBuffer.toString());
+                                                }
+                                            }
+                                        });
+                                    }
+                                }
+                        );
+
+                        activity.runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                isRunning.set(false);
+                                btnStartCancel.setText("🚀 重新导出");
+                                lastResultHolder[0] = res;
+                                refreshAuthBanner.run();
+
+                                if (res.cancelled) {
+                                    setStatusBanner(activity, tvStage,
+                                            Color.rgb(120, 53, 15), Color.rgb(245, 158, 11),
+                                            "⏹ " + res.errorMessage);
+                                } else if (!res.ok) {
+                                    setStatusBanner(activity, tvStage,
+                                            Color.rgb(127, 29, 29), Color.rgb(239, 68, 68),
+                                            "❌ " + res.errorMessage);
+                                } else if (res.exportedDays == 0 && res.totalEvents == 0 && res.totalDiaries == 0 && res.totalJournals == 0) {
+                                    setStatusBanner(activity, tvStage,
+                                            Color.rgb(120, 53, 15), Color.rgb(245, 158, 11),
+                                            "ℹ️ " + (res.errorMessage.isEmpty() ? "所选时间范围内未发现云端智记记录" : res.errorMessage));
+                                } else {
+                                    StringBuilder summary = new StringBuilder();
+                                    summary.append("✅ 导出成功！共 ")
+                                            .append(res.exportedDays).append(" 天 · ")
+                                            .append(res.totalEvents).append(" 个事件 · ")
+                                            .append(res.totalClips).append(" 条转写 · ")
+                                            .append(res.totalJournals).append(" 篇日总结 · ")
+                                            .append(res.totalDiaries).append(" 篇日记");
+                                    if (!res.mdDisplayPath.isEmpty()) {
+                                        summary.append("\n📄 Markdown：").append(res.mdDisplayPath);
+                                    }
+                                    if (!res.zipDisplayPath.isEmpty()) {
+                                        summary.append("\n📦 完整 ZIP 包：").append(res.zipDisplayPath);
+                                    }
+                                    if (res.errorCount > 0) {
+                                        summary.append("\n⚠️ 部分条目存在 ").append(res.errorCount).append(" 条警告（已写入对应日期末尾）");
+                                    }
+                                    setStatusBanner(activity, tvStage,
+                                            Color.rgb(6, 78, 59), COL_EMERALD_BRIGHT,
+                                            summary.toString());
+                                    resultActionRow.setVisibility(View.VISIBLE);
+                                }
+                            }
+                        });
+                    }
+                }, "LifelogCloudExport").start();
+            }
+        });
 
         frame.dialog.show();
     }

@@ -13,6 +13,7 @@ import com.rayneo.airuntime.controller.RayNeoASRConfig;
 import com.rayneo.airuntime.controller.RayNeoAlwaysOnConfig;
 import com.rayneo.airuntime.controller.RayNeoProactiveHint;
 import com.rayneo.airuntime.controller.RayNeoServerConfig;
+import com.rayneo.airuntime.controller.RayNeoTranscriptSegment;
 import com.rayneo.airuntime.utils.OpusDecoder;
 
 import java.lang.reflect.Method;
@@ -586,6 +587,11 @@ public final class AlwaysOnShadowAsr {
                     }
 
                     @Override
+                    public void onAsrResult(String asr, boolean finished, RayNeoTranscriptSegment segment) {
+                        onShadowCallbackResult(gen, asr, finished);
+                    }
+
+                    @Override
                     public void onStartResult(boolean success, String message) {
                         onShadowCallbackStartResult(gen, success, message);
                     }
@@ -597,6 +603,7 @@ public final class AlwaysOnShadowAsr {
 
                     @Override public void onAudioRecordStart() {}
                     @Override public void onAudioRecordEnd() {}
+                    @Override public void onCopilotEvent(String eventJson) {}
                     @Override public void onProactiveHint(RayNeoProactiveHint hint) {}
                     @Override public void onVadStatusChange(int status) {}
                 };

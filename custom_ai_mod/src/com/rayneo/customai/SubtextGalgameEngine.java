@@ -53,6 +53,8 @@ public final class SubtextGalgameEngine {
 
     public static final String PROACTIVE_TASK_NAME = "venus_proactive_ai_asr";
     public static final String PROACTIVE_BIZ_TYPE = "MEETING_ASSISTANT";
+    public static final String COPILOT_ASSIST_BIZ_TYPE = "COPILOT_ASSIST";
+    public static final String COPILOT_GOAL_INPUT_BIZ_TYPE = "COPILOT_GOAL_INPUT";
 
     // Voice commands for hands-free switching
     public static final int CMD_NONE = 0;
@@ -311,14 +313,15 @@ public final class SubtextGalgameEngine {
 
     public static boolean isProactiveAiTask(String taskName, RayNeoASRConfig config) {
         if (AlwaysOnShadowAsr.SHADOW_TASK_NAME.equals(safe(taskName))) return false;
-        if (PROACTIVE_TASK_NAME.equals(safe(taskName))) return true;
-        if (config != null) {
-            String biz = safe(config.getBizType());
-            if (PROACTIVE_BIZ_TYPE.equalsIgnoreCase(biz) || "MEETING_ASSISTANT".equalsIgnoreCase(biz)) {
-                return true;
-            }
+        String biz = config != null ? safe(config.getBizType()) : "";
+        // RayNeo AI v1.1.10+ shares venus_proactive_ai_asr for Copilot voice goal dictation; never hijack goal input!
+        if (COPILOT_GOAL_INPUT_BIZ_TYPE.equalsIgnoreCase(biz)) return false;
+        if (PROACTIVE_BIZ_TYPE.equalsIgnoreCase(biz)
+                || "MEETING_ASSISTANT".equalsIgnoreCase(biz)
+                || COPILOT_ASSIST_BIZ_TYPE.equalsIgnoreCase(biz)) {
+            return true;
         }
-        return false;
+        return PROACTIVE_TASK_NAME.equals(safe(taskName));
     }
 
     private static boolean isOwnedProactiveTask(ASRTask task, String taskName) {

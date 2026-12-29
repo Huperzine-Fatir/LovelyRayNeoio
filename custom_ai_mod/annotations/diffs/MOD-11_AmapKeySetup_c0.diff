@@ -1,5 +1,5 @@
---- orig/w.smali
-+++ patched/w.smali
+--- orig/c0.smali
++++ patched/c0.smali
 @@ -302,8 +302,14 @@
      :try_end_b0
      .catchall {:try_start_8a .. :try_end_b0} :catchall_2c

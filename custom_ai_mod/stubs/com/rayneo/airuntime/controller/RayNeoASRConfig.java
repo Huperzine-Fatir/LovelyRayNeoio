@@ -16,6 +16,8 @@ public final class RayNeoASRConfig {
     private Map<String, Integer> channelRole = new LinkedHashMap<>();
     private double lat = Double.NaN;
     private double lng = Double.NaN;
+    private String dialogId = "";
+    private Map<String, String> trace = new LinkedHashMap<>();
 
     public RayNeoASRConfig() {}
 
@@ -54,4 +56,10 @@ public final class RayNeoASRConfig {
 
     public final double getLng() { return lng; }
     public final void setLng(double v) { this.lng = v; }
+
+    public final String getDialogId() { return dialogId; }
+    public final void setDialogId(String v) { this.dialogId = v; }
+
+    public final Map<String, String> getTrace() { return trace; }
+    public final void setTrace(Map<String, String> v) { this.trace = v; }
 }

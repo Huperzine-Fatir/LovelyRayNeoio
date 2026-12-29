@@ -2,6 +2,7 @@ import com.rayneo.airuntime.controller.ASRResultListener;
 import com.rayneo.airuntime.controller.ASRTask;
 import com.rayneo.airuntime.controller.RayNeoASRConfig;
 import com.rayneo.airuntime.controller.RayNeoProactiveHint;
+import com.rayneo.airuntime.controller.RayNeoTranscriptSegment;
 import com.rayneo.customai.ConversationMemory;
 import com.rayneo.customai.CustomAiCallLog;
 import com.rayneo.customai.CustomAiConfig;
@@ -1458,8 +1459,10 @@ public final class TestOpenAiClient {
 
             CustomAiHooks.onAsrTaskInit(proactiveTask, SubtextGalgameEngine.PROACTIVE_TASK_NAME, asrCfg, new ASRResultListener() {
                 @Override public void onAsrResult(String asr, boolean finished) {}
+                @Override public void onAsrResult(String asr, boolean finished, RayNeoTranscriptSegment segment) {}
                 @Override public void onAudioRecordEnd() {}
                 @Override public void onAudioRecordStart() {}
+                @Override public void onCopilotEvent(String eventJson) {}
                 @Override public void onError(int errorCode, String errorMessage) {}
                 @Override public void onStartResult(boolean success, String message) {}
                 @Override public void onVadStatusChange(int status) {}
@@ -1471,6 +1474,18 @@ public final class TestOpenAiClient {
                     }
                 }
             });
+
+            // v1.1.10 Copilot compatibility: COPILOT_ASSIST is recognized, COPILOT_GOAL_INPUT is excluded
+            RayNeoASRConfig copilotAssistCfg = new RayNeoASRConfig();
+            copilotAssistCfg.setBizType(SubtextGalgameEngine.COPILOT_ASSIST_BIZ_TYPE);
+            assertEq(true,
+                    SubtextGalgameEngine.isProactiveAiTask(SubtextGalgameEngine.PROACTIVE_TASK_NAME, copilotAssistCfg),
+                    "v1.1.10 COPILOT_ASSIST recognized");
+            RayNeoASRConfig copilotGoalCfg = new RayNeoASRConfig();
+            copilotGoalCfg.setBizType(SubtextGalgameEngine.COPILOT_GOAL_INPUT_BIZ_TYPE);
+            assertEq(false,
+                    SubtextGalgameEngine.isProactiveAiTask(SubtextGalgameEngine.PROACTIVE_TASK_NAME, copilotGoalCfg),
+                    "v1.1.10 COPILOT_GOAL_INPUT never hijacked");
 
             assertEq(true,
                     CustomAiHooks.onAsrTaskProactiveHint(proactiveTask, SubtextGalgameEngine.PROACTIVE_TASK_NAME, "百科废话", true, "1"),

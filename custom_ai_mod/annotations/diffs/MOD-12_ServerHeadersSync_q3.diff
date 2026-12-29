@@ -1,0 +1,27 @@
+--- orig/q3.smali
++++ patched/q3.smali
+@@ -1500,14 +1500,24 @@
+     invoke-virtual {v0}, Ljava/util/LinkedHashMap;->clear()V
+ 
+     invoke-interface {v0, v5}, Ljava/util/Map;->putAll(Ljava/util/Map;)V
+ 
++    # ==================== [RAYNEO_CUSTOM_AI_MOD START : MOD-12A | Capture live Flutter server headers + customUrl for Lifelog cloud export] ====================
++    invoke-static {v0, v15}, Lcom/rayneo/customai/CustomAiHooks;->onServerHeadersSync(Ljava/lang/Object;Ljava/lang/Object;)V
++    # ==================== [RAYNEO_CUSTOM_AI_MOD END : MOD-12A] ====================
++
++
+     goto :goto_50f
+ 
+     :cond_50a
+     iget-object v0, v2, Lym0/a;->s:Ljava/util/LinkedHashMap;
+ 
+     invoke-interface {v0, v5}, Ljava/util/Map;->putAll(Ljava/util/Map;)V
++
++    # ==================== [RAYNEO_CUSTOM_AI_MOD START : MOD-12B | Capture incremental Flutter server headers update for Lifelog cloud export] ====================
++    invoke-static {v0, v0}, Lcom/rayneo/customai/CustomAiHooks;->onServerHeadersSync(Ljava/lang/Object;Ljava/lang/Object;)V
++    # ==================== [RAYNEO_CUSTOM_AI_MOD END : MOD-12B] ====================
++
+ 
+     :goto_50f
+     invoke-interface {v5}, Ljava/util/Map;->isEmpty()Z
+ 
